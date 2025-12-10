@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Validador de Nick - Estilo Mush</title>
+    <style>
+        /* CSS para dar o visual Dark/Mush */
+        :root {
+            --bg-color: #1a1a1a;
+            --card-color: #252525;
+            --primary-color: #ff8c00; /* Laranja estilo Mush */
+            --text-color: #ffffff;
+            --secondary-text: #aaaaaa;
+            --success: #2ecc71;
+            --warning: #e74c3c;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+        }
+
+        .container {
+            background-color: var(--card-color);
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+            width: 100%;
+            max-width: 400px;
+            text-align: center;
+            border: 1px solid #333;
+        }
+
+        h1 {
+            color: var(--primary-color);
+            margin-bottom: 0.5rem;
+        }
+
+        p {
+            color: var(--secondary-text);
+            margin-bottom: 1.5rem;
+            font-size: 0.9rem;
+        }
+
+        .input-group {
+            position: relative;
+            margin-bottom: 1.5rem;
+        }
+
+        input {
+            width: 100%;
+            padding: 12px;
+            background-color: #121212;
+            border: 2px solid #333;
+            border-radius: 6px;
+            color: white;
+            font-size: 1rem;
+            box-sizing: border-box; /* Garante que o padding não aumente a largura */
+            outline: none;
+            transition: border-color 0.3s;
+        }
+
+        input:focus {
+            border-color: var(--primary-color);
+        }
+
+        button {
+            width: 100%;
+            padding: 12px;
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            border-radius: 6px;
+            font-size: 1rem;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background 0.3s, transform 0.1s;
+        }
+
+        button:hover {
+            background-color: #e67e00;
+        }
+
+        button:active {
+            transform: scale(0.98);
+        }
+
+        .result {
+            margin-top: 1.5rem;
+            padding: 1rem;
+            border-radius: 6px;
+            display: none; /* Oculto por padrão */
+            font-weight: 500;
+        }
+
+        .result.premium {
+            background-color: rgba(231, 76, 60, 0.2);
+            border: 1px solid var(--warning);
+            color: #ff6b6b;
+        }
+
+        .result.cracked {
+            background-color: rgba(46, 204, 113, 0.2);
+            border: 1px solid var(--success);
+            color: #2ecc71;
+        }
+
+        .skin-preview {
+            margin-top: 15px;
+            width: 64px;
+            height: 64px;
+            border-radius: 4px;
+            display: none;
+            margin-left: auto;
+            margin-right: auto;
+            box-shadow: 0 0 10px rgba(0,0,0,0.5);
+        }
+
+        .loader {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid var(--primary-color);
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+            display: none;
+            margin: 0 auto;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>Validar Nick</h1>
+        <p>Verifique se o nick é Original ou Pirata para jogar.</p>
+
+        <div class="input-group">
+            <input type="text" id="nickname" placeholder="Digite o nick aqui..." autocomplete="off">
+        </div>
+
+        <button onclick="checkNick()" id="btnCheck">
+            <span id="btnText">Verificar</span>
+            <div class="loader" id="loader"></div>
+        </button>
+
+        <div id="resultArea" class="result"></div>
+        <img id="skinImg" class="skin-preview" alt="Skin Preview">
+    </div>
+
+    <script>
+        // API Proxy para evitar erro de CORS e acessar dados da Mojang
+        // Ashcon App é muito rápida e confiável para isso
+        const API_URL = "https://api.ashcon.app/mojang/v2/user/";
+
+        const input = document.getElementById('nickname');
+        const resultArea = document.getElementById('resultArea');
+        const skinImg = document.getElementById('skinImg');
+        const loader = document.getElementById('loader');
+        const btnText = document.getElementById('btnText');
+
+        // Permite apertar Enter para enviar
+        input.addEventListener("keypress", function(event) {
+            if (event.key === "Enter") {
+                checkNick();
+            }
+        });
+
+        async function checkNick() {
+            const nick = input.value.trim();
+
+            // Limpa resultados anteriores
+            resultArea.style.display = "none";
+            skinImg.style.display = "none";
+            resultArea.className = "result"; // Reseta classes de cor
+
+            // Validação básica de Regex (Regras do Minecraft: 3-16 chars, a-z, 0-9, _)
+            const validPattern = /^[a-zA-Z0-9_]{3,16}$/;
+            
+            if (!nick) {
+                showResult("Por favor, digite um nick.", "premium");
+                return;
+            }
+
+            if (!validPattern.test(nick)) {
+                showResult("Nick inválido! Use 3-16 caracteres (letras, números, _).", "premium");
+                return;
+            }
+
+            // Ativa carregamento
+            setLoading(true);
+
+            try {
+                const response = await fetch(API_URL + nick);
+                
+                if (response.status === 200) {
+                    // Status 200: O usuário existe na Mojang (É original)
+                    const data = await response.json();
+                    
+                    showResult(`⚠️ O nick <strong>${data.username}</strong> é de uma conta ORIGINAL (Premium).`, "premium");
+                    
+                    // Mostra a cabeça da skin para ficar estiloso
+                    skinImg.src = `https://crafatar.com/avatars/${data.uuid}?overlay`;
+                    skinImg.style.display = "block";
+
+                } else if (response.status === 404) {
+                    // Status 404: Não encontrado na Mojang (É pirata/livre)
+                    showResult(`✅ O nick <strong>${nick}</strong> está disponível para conta PIRATA (Cracked).`, "cracked");
+                } else {
+                    showResult("Erro ao consultar API. Tente novamente.", "premium");
+                }
+
+            } catch (error) {
+                console.error(error);
+                showResult("Erro de conexão.", "premium");
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        function showResult(htmlMessage, type) {
+            resultArea.innerHTML = htmlMessage;
+            resultArea.classList.add(type);
+            resultArea.style.display = "block";
+        }
+
+        function setLoading(isLoading) {
+            const btn = document.getElementById('btnCheck');
+            if (isLoading) {
+                btnText.style.display = "none";
+                loader.style.display = "block";
+                btn.disabled = true;
+                btn.style.opacity = "0.7";
+            } else {
+                btnText.style.display = "block";
+                loader.style.display = "none";
+                btn.disabled = false;
+                btn.style.opacity = "1";
+            }
+        }
+    </script>
+</body>
+</html>
